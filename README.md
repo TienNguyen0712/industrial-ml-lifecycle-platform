@@ -23,6 +23,8 @@ src/
   predict_client.py  call a model served with `mlflow models serve` over HTTP
   simulate_drift.py  drift scenarios (cooling, spindle wear, maintenance lapse, ...) with physics-based labels
   monitoring.py      data / prediction / performance drift checks -> JSON report + alerts (+ Evidently HTML)
+  prediction_log.py  every API prediction logged with a request_id; late labels joined back on it
+  retrain.py         champion/challenger retraining with a paired-bootstrap promotion gate
 exps/
   01_data_inspection.ipynb                  EDA
   02_error_analysis.ipynb                   first baselines (5 models + SMOTE, ROC-AUC tuning)
@@ -173,8 +175,10 @@ The image ships the model files, not the MLflow store (the store records absolut
 ```bash
 python -m src.export_model                    # champion -> model_export/ (+ model_info.json)
 docker build -t machine-failure-api .
-docker run --rm -p 8000:8000 machine-failure-api
+docker run --rm -p 8000:8000 -v "$PWD/prediction_logs:/app/prediction_logs" machine-failure-api
 ```
+
+The volume keeps the prediction log outside the container, so monitoring and retraining can read it.
 
 CI builds this image from a freshly trained model and calls `/health` and `/predict` on the running container.
 
@@ -191,13 +195,53 @@ The monitor compares a production batch with a reference window:
   drifts when the shift is clear *and* large (PSI > 0.2, or p < 0.01 with effect size > 0.1). An alert fires
   when more than 30% of inputs drift or any single input shifts severely (PSI > 0.5).
 - **Prediction drift**: PSI of the predicted probability and the alarm rate (share flagged for inspection).
-- **Performance**, once labels arrive: recall and expected cost vs the reference window.
+- **Performance**, once labels arrive: recall, and expected cost *relative to the no-model cost*. Raw cost
+  rises whenever more machines really fail, even with a perfect model; the ratio only rises when the model
+  gets worse. (The first version alerted on raw cost and raised a false "model degraded" alert in every
+  scenario with more failures.)
 
 The `--html` Evidently report is optional: evidently 0.7.23 does not import with pandas 3.1, in which case the
-monitor prints that it skipped the HTML and carries on. Alerts are written to the JSON report; `--fail-on-alert` exits with code 2 so a scheduler can trigger a
-retraining or review job. Drift scenarios re-derive the HDF / PWF / OSF labels from the AI4I rules (they match
-the dataset labels on all 10,000 rows), so the simulated "truth" follows the physics. A `sensor_fault`
-scenario changes inputs without changing reality, which is why an alert means "investigate" before "retrain".
+monitor prints that it skipped the HTML and carries on. Alerts are written to the JSON report; `--fail-on-alert`
+exits with code 2 so a scheduler can trigger a retraining or review job. Drift scenarios re-derive the HDF / PWF /
+OSF labels from the AI4I rules (they match the dataset labels on all 10,000 rows), so the simulated "truth"
+follows the physics.
+
+Results with the `tree_eng` champion (1,000-row batches):
+
+| Scenario | Alerts before labels | Alerts after labels | Recall |
+|---|---|---|---|
+| none | - | - | 0.97 -> 0.94 |
+| cooling_degradation | data drift (air temp), prediction drift | - | 0.97 -> 0.94 |
+| spindle_wear | data drift (speed, torque) | - | 0.97 -> 0.98 |
+| maintenance_lapse | data drift (tool wear), alarm rate x2.6 | - | 0.97 -> 1.00 |
+| product_mix | data drift (machine type) | - | 0.97 -> 0.93 |
+| sensor_fault | - | cost vs no-model 0.175 -> 0.332 | 0.97 -> 0.85 |
+
+The sensor fault is the only scenario where the model really degrades, and it is invisible until labels
+arrive: noise on 30% of torque readings barely moves the torque distribution. Every other scenario changes the
+inputs but not the physics, so the model keeps working.
+
+### Prediction log and retraining
+
+Every API prediction is appended to `prediction_logs/predictions_YYYY-MM-DD.csv` with a `request_id`, which the
+API returns. When outcomes are confirmed, a `request_id,Machine failure` CSV is joined back:
+
+```bash
+python -m src.monitoring --reference monitoring_data/reference.csv --current prediction_logs --labels labels.csv
+python -m src.retrain --labelled prediction_logs --labels labels.csv            # or a labelled CSV:
+python -m src.retrain --labelled monitoring_data/current_cooling_degradation.csv --dry-run
+```
+
+`src/retrain.py` closes the loop: monitor -> (no alert: stop) -> train a challenger on the original training rows
+plus the older half of the labelled production rows -> score champion and challenger on the newer half ->
+**promote only if the challenger is significantly cheaper** (paired bootstrap, 95% CI of the cost difference
+below 0). The challenger is always registered under the alias `challenger` for audit; the decision is logged as
+an MLflow run and `reports/retrain_decision.json`.
+
+What it decided with the `tree_eng` champion: `none` -> no alert, no retraining. `cooling_degradation` and
+`spindle_wear` -> alerts, challenger trained, **identical decisions on all 500 evaluation rows**, champion kept.
+The drift moved the inputs, not the failure rules the tree had already learned, so retraining had nothing to fix.
+An alert is a reason to investigate, not an automatic retrain.
 
 ## Serve with MLflow's built-in server (alternative)
 

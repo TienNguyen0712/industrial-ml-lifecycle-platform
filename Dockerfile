@@ -1,13 +1,14 @@
 # Serving image: FastAPI + the exported champion model.
 # Build:  python -m src.export_model          (writes model_export/)
 #         docker build -t machine-failure-api .
-# Run:    docker run --rm -p 8000:8000 machine-failure-api
+# Run:    docker run --rm -p 8000:8000 -v "$PWD/prediction_logs:/app/prediction_logs" machine-failure-api
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    MODEL_URI=/app/model
+    MODEL_URI=/app/model \
+    PREDICTION_LOG_DIR=/app/prediction_logs
 
 # xgboost needs the OpenMP runtime
 RUN apt-get update \

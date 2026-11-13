@@ -1,0 +1,15 @@
+# Only src/, requirements*.txt and model_export/ are needed in the image
+venv/
+.venv/
+.git/
+.github/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+exps/
+tests/
+data/
+mlartifacts/
+mlruns/
+mlflow.db
+*.csv

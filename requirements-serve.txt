@@ -1,0 +1,6 @@
+# REST API (src/api.py) and the Docker image. shap gives the "top reasons" in /predict; without it the API
+# still works and returns no reasons.
+-r requirements.txt
+fastapi>=0.115
+uvicorn>=0.30
+shap>=0.46

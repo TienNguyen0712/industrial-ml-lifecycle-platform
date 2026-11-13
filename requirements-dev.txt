@@ -1,0 +1,5 @@
+# Tests and lint (also what CI installs)
+-r requirements-serve.txt
+pytest>=8
+ruff>=0.6
+httpx>=0.27   # FastAPI TestClient

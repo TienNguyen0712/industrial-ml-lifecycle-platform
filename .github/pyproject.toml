@@ -1,0 +1,24 @@
+[project]
+name = "industrial-ml-lifecycle-platform"
+version = "0.1.0"
+description = "Machine-failure prediction (AI4I 2020) with a cost-aware MLflow lifecycle"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]          # makes `import src.*` work without installing the project
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "slow: end-to-end training + MLflow registry round trip (~1 min); skip with -m 'not slow'",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["exps", "mlartifacts", "venv"]   # notebooks are exploratory; lint the package and tests
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/train.py" = ["E402"]   # matplotlib.use("Agg") must run before pyplot is imported

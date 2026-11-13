@@ -1,0 +1,8 @@
+# Notebooks in exps/: EDA plots (01, 02) and SHAP (03). Not pinned: not in the project venv yet.
+-r requirements.txt
+seaborn
+shap
+jupyter
+# Optional HTML drift report (src/monitoring.py --html, notebook 05). As of 2026-11 evidently 0.7.23 fails to
+# import with pandas 3.1 (uses a removed pandas internal); the monitor then skips the HTML and still runs.
+evidently>=0.7

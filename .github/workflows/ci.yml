@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Unit tests
+        run: pytest -m "not slow"
+
+      # Trains a small run into a temp MLflow store, registers it, and loads it in a clean process
+      - name: End-to-end train + registry smoke test
+        run: pytest -m slow
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MLFLOW_TRACKING_URI: sqlite:///ci-mlflow.db
+      MLFLOW_ARTIFACT_LOCATION: file://${{ github.workspace }}/ci-artifacts
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Train a model and export it
+        run: |
+          pip install -r requirements.txt
+          python -m src.train --model xgb_eng --n-boot 20 --alias champion
+          python -m src.export_model --out model_export
+
+      - name: Build image
+        run: docker build -t machine-failure-api .
+
+      - name: Run container and call the API
+        run: |
+          docker run -d --name api -p 8000:8000 machine-failure-api
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break || sleep 2; done
+          curl -sf http://127.0.0.1:8000/health
+          curl -sf -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" \
+            -d '{"type":"L","air_temperature":302.5,"process_temperature":310.8,"rotational_speed":1320,"torque":55.0,"tool_wear":90}'
+
+      - name: Container logs
+        if: always()
+        run: docker logs api || true

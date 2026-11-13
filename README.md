@@ -1,5 +1,10 @@
 # Industrial ML lifecycle platform
 
+[![CI](https://github.com/TienNguyen0712/industrial-ml-lifecycle-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/TienNguyen0712/industrial-ml-lifecycle-platform/actions/workflows/ci.yml)
+![Python 3.13](https://img.shields.io/badge/python-3.13-blue)
+![MLflow](https://img.shields.io/badge/MLflow-3.18-0194E2)
+[![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64)](https://github.com/astral-sh/ruff)
+
 Predict machine failures from sensor readings (AI4I 2020 Predictive Maintenance dataset, 10,000 cycles,
 ~3.4% failures) and take the model through its lifecycle with MLflow: cost-aware training, evaluation with
 confidence intervals, model registry with aliases, and REST serving.
